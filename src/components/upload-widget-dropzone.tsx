@@ -9,7 +9,7 @@ export function UploadWidgetDropzone() {
   const { isThereAnyPendingUpload, pendingUploadsCount, globalPercentage } =
     usePendingUploads();
 
-  const { getRootProps, getInputProps, isDragActive } = useDropzone({
+  const { getRootProps, getInputProps, isDragActive, fileRejections } = useDropzone({
     multiple: true,
     accept: {
       "image/jpeg": [],
@@ -55,7 +55,10 @@ export function UploadWidgetDropzone() {
         )}
       </div>
 
-      <span className="text-xxs text-zinc-400">
+      <span
+        data-rejected={fileRejections.length > 0}
+        className="text-xxs text-zinc-400 data-[rejected=true]:text-red-400"
+      >
         Only PNG and JPG files are supported.
       </span>
     </motion.div>

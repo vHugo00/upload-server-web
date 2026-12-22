@@ -25,7 +25,6 @@ interface ButtonProps
 }
 
 export function Button({ size, className, asChild, ...props }: ButtonProps) {
-  // Com asChild, os estilos e props vão para o elemento filho (ex.: um <a>).
   const Component = asChild ? Slot : "button";
 
   return (

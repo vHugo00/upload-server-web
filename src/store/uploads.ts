@@ -13,6 +13,7 @@ export type Upload = {
   status: "progress" | "success" | "error" | "canceled";
   errorMessage?: string;
   originalSizeInBytes: number;
+  compressedFile?: File;
   compressedSizeInBytes?: number;
   uploadSizeInBytes: number;
   remoteUrl?: string;
@@ -49,7 +50,10 @@ export const useUploads = create<UploadState, [["zustand/immer", never]]>(
       try {
         const compressedFile = await compressImage({ file: upload.file });
 
-        updateUpload(uploadId, { compressedSizeInBytes: compressedFile.size });
+        updateUpload(uploadId, {
+          compressedFile,
+          compressedSizeInBytes: compressedFile.size,
+        });
 
         const { url } = await uploadFileToStorage(
           {
@@ -63,8 +67,6 @@ export const useUploads = create<UploadState, [["zustand/immer", never]]>(
 
         updateUpload(uploadId, { status: "success", remoteUrl: url });
       } catch (error) {
-        // O cancelUpload já marcou o upload como "canceled". O signal cobre um
-        // erro de compressão que aconteça depois do cancelamento.
         if (isCancel(error) || upload.abortController.signal.aborted) {
           return;
         }
@@ -99,11 +101,11 @@ export const useUploads = create<UploadState, [["zustand/immer", never]]>(
         return;
       }
 
-      // Um AbortController abortado não pode ser reaproveitado.
       updateUpload(uploadId, {
         abortController: new AbortController(),
         status: "progress",
         errorMessage: undefined,
+        compressedFile: undefined,
         compressedSizeInBytes: undefined,
         uploadSizeInBytes: 0,
       });
@@ -143,12 +145,10 @@ export const useUploads = create<UploadState, [["zustand/immer", never]]>(
 );
 
 export function getUploadPercentage(upload: Upload) {
-  // Antes da compressão terminar ainda não sabemos o tamanho que será enviado.
   if (!upload.compressedSizeInBytes) {
     return 0;
   }
 
-  // O multipart envia alguns bytes além do arquivo, por isso o teto de 100.
   return Math.min(
     Math.round((upload.uploadSizeInBytes * 100) / upload.compressedSizeInBytes),
     100
@@ -156,8 +156,6 @@ export function getUploadPercentage(upload: Upload) {
 }
 
 export function usePendingUploads() {
-  // Só valores primitivos e arredondados + useShallow: o componente renderiza
-  // apenas quando a quantidade ou a porcentagem exibida muda.
   return useUploads(
     useShallow((store) => {
       const { pendingUploadsCount, total, uploaded } = Array.from(

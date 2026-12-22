@@ -46,8 +46,6 @@ export async function compressImage({
 }: CompressImageParams): Promise<File> {
   const image = await loadImage(await readFileAsDataUrl(file));
 
-  // Uma escala única para os dois lados mantém a proporção. O teto de 1 evita
-  // ampliar imagens que já são menores que o limite.
   const scale = Math.min(maxWidth / image.width, maxHeight / image.height, 1);
 
   const canvas = document.createElement("canvas");
@@ -64,13 +62,10 @@ export async function compressImage({
 
   const blob = await canvasToWebp(canvas, quality);
 
-  // Imagens pequenas ou já otimizadas podem ficar maiores depois da conversão.
   if (blob.size >= file.size) {
     return file;
   }
 
-  // Navegador sem suporte a WebP no canvas devolve PNG, por isso a extensão
-  // vem do tipo gerado.
   const extension = blob.type.replace("image/", "");
   const name = file.name.replace(/\.[^.]+$/, "");
 

@@ -1,9 +1,11 @@
 import * as Progress from "@radix-ui/react-progress";
+import { MouseEvent, useEffect, useState } from "react";
 
-import { Download, ImageUp, Link2, RefreshCcw, X } from "lucide-react";
+import { Check, Download, ImageUp, Link2, RefreshCcw, X } from "lucide-react";
 import { Button } from "./ui/button";
 import { motion } from "motion/react";
 import { getUploadPercentage, Upload, useUploads } from "../store/uploads";
+import { downloadFile } from "../utils/download-file";
 import { formatBytes } from "../utils/format-bytes";
 
 interface UploadWidgetUploadItemProps {
@@ -18,6 +20,18 @@ export function UploadWidgetUploadItem({
   const cancelUpload = useUploads((store) => store.cancelUpload);
   const retryUpload = useUploads((store) => store.retryUpload);
 
+  const [hasCopied, setHasCopied] = useState(false);
+
+  useEffect(() => {
+    if (!hasCopied) {
+      return;
+    }
+
+    const timeout = setTimeout(() => setHasCopied(false), 2000);
+
+    return () => clearTimeout(timeout);
+  }, [hasCopied]);
+
   const progressPercentage = getUploadPercentage(upload);
 
   const compressionPercentage = upload.compressedSizeInBytes
@@ -27,13 +41,21 @@ export function UploadWidgetUploadItem({
       )
     : 0;
 
-  function copyRemoteUrl() {
-    if (upload.remoteUrl) {
-      navigator.clipboard.writeText(upload.remoteUrl);
+  function downloadCompressedImage(event: MouseEvent) {
+    event.preventDefault();
+
+    if (upload.compressedFile) {
+      downloadFile(upload.compressedFile);
     }
   }
 
-  // O navegador já enviou tudo, mas o servidor ainda está gravando no storage.
+  async function copyRemoteUrl() {
+    if (upload.remoteUrl) {
+      await navigator.clipboard.writeText(upload.remoteUrl);
+      setHasCopied(true);
+    }
+  }
+
   const isProcessing =
     upload.status === "progress" && progressPercentage === 100;
 
@@ -105,14 +127,8 @@ export function UploadWidgetUploadItem({
       </Progress.Root>
 
       <div className="absolute top-2.5 right-2.5 flex items-center gap-1">
-        {/* Link não tem "disabled": sem href ele não navega nem recebe foco. */}
         <Button size="icon-sm" aria-disabled={!upload.remoteUrl} asChild>
-          <a
-            href={upload.remoteUrl}
-            target="_blank"
-            rel="noreferrer"
-            download
-          >
+          <a href={upload.remoteUrl} onClick={downloadCompressedImage}>
             <Download className="size-4" strokeWidth={1.5} />
             <span className="sr-only">Download compressed image</span>
           </a>
@@ -121,10 +137,17 @@ export function UploadWidgetUploadItem({
         <Button
           size="icon-sm"
           disabled={!upload.remoteUrl}
+          title="Copy link"
           onClick={copyRemoteUrl}
         >
-          <Link2 className="size-4" strokeWidth={1.5} />
-          <span className="sr-only">Copy remote URL</span>
+          {hasCopied ? (
+            <Check className="size-4 text-green-400" strokeWidth={1.5} />
+          ) : (
+            <Link2 className="size-4" strokeWidth={1.5} />
+          )}
+          <span className="sr-only">
+            {hasCopied ? "Link copied" : "Copy remote URL"}
+          </span>
         </Button>
 
         <Button
