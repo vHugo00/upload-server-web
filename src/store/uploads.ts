@@ -22,6 +22,7 @@ type UploadState = {
   uploads: Map<string, Upload>;
   addUploads: (files: File[]) => void;
   cancelUpload: (uploadId: string) => void;
+  retryUpload: (uploadId: string) => void;
 };
 
 enableMapSet();
@@ -62,8 +63,9 @@ export const useUploads = create<UploadState, [["zustand/immer", never]]>(
 
         updateUpload(uploadId, { status: "success", remoteUrl: url });
       } catch (error) {
-        // O cancelUpload já marcou o upload como "canceled".
-        if (isCancel(error)) {
+        // O cancelUpload já marcou o upload como "canceled". O signal cobre um
+        // erro de compressão que aconteça depois do cancelamento.
+        if (isCancel(error) || upload.abortController.signal.aborted) {
           return;
         }
 
@@ -88,6 +90,25 @@ export const useUploads = create<UploadState, [["zustand/immer", never]]>(
       upload.abortController.abort();
 
       updateUpload(uploadId, { status: "canceled" });
+    }
+
+    function retryUpload(uploadId: string) {
+      const upload = get().uploads.get(uploadId);
+
+      if (!upload || !["canceled", "error"].includes(upload.status)) {
+        return;
+      }
+
+      // Um AbortController abortado não pode ser reaproveitado.
+      updateUpload(uploadId, {
+        abortController: new AbortController(),
+        status: "progress",
+        errorMessage: undefined,
+        compressedSizeInBytes: undefined,
+        uploadSizeInBytes: 0,
+      });
+
+      processUpload(uploadId);
     }
 
     function addUploads(files: File[]) {
@@ -116,6 +137,7 @@ export const useUploads = create<UploadState, [["zustand/immer", never]]>(
       uploads: new Map(),
       addUploads,
       cancelUpload,
+      retryUpload,
     };
   })
 );
