@@ -2,7 +2,9 @@ import { isAxiosError, isCancel } from "axios";
 import { create } from "zustand";
 import { enableMapSet } from "immer";
 import { immer } from "zustand/middleware/immer";
+import { useShallow } from "zustand/shallow";
 import { uploadFileToStorage } from "../http/upload-file-to-storage";
+import { compressImage } from "../utils/compress-image";
 
 export type Upload = {
   name: string;
@@ -10,8 +12,10 @@ export type Upload = {
   abortController: AbortController;
   status: "progress" | "success" | "error" | "canceled";
   errorMessage?: string;
-  originalSizeInBytes: number
-  uploadSizeInBytes: number
+  originalSizeInBytes: number;
+  compressedSizeInBytes?: number;
+  uploadSizeInBytes: number;
+  remoteUrl?: string;
 };
 
 type UploadState = {
@@ -42,9 +46,13 @@ export const useUploads = create<UploadState, [["zustand/immer", never]]>(
       }
 
       try {
-        await uploadFileToStorage(
+        const compressedFile = await compressImage({ file: upload.file });
+
+        updateUpload(uploadId, { compressedSizeInBytes: compressedFile.size });
+
+        const { url } = await uploadFileToStorage(
           {
-            file: upload.file,
+            file: compressedFile,
             onProgress: (sizeInBytes) => {
               updateUpload(uploadId, { uploadSizeInBytes: sizeInBytes });
             },
@@ -52,7 +60,7 @@ export const useUploads = create<UploadState, [["zustand/immer", never]]>(
           { signal: upload.abortController.signal }
         );
 
-        updateUpload(uploadId, { status: "success" });
+        updateUpload(uploadId, { status: "success", remoteUrl: url });
       } catch (error) {
         // O cancelUpload já marcou o upload como "canceled".
         if (isCancel(error)) {
@@ -63,7 +71,9 @@ export const useUploads = create<UploadState, [["zustand/immer", never]]>(
           status: "error",
           errorMessage: isAxiosError<{ message?: string }>(error)
             ? error.response?.data?.message ?? error.message
-            : undefined,
+            : error instanceof Error
+              ? error.message
+              : undefined,
         });
       }
     }
@@ -91,7 +101,7 @@ export const useUploads = create<UploadState, [["zustand/immer", never]]>(
           abortController,
           status: "progress",
           originalSizeInBytes: file.size,
-          uploadSizeInBytes: 0, 
+          uploadSizeInBytes: 0,
         };
 
         set((state) => {
@@ -109,3 +119,58 @@ export const useUploads = create<UploadState, [["zustand/immer", never]]>(
     };
   })
 );
+
+export function getUploadPercentage(upload: Upload) {
+  // Antes da compressão terminar ainda não sabemos o tamanho que será enviado.
+  if (!upload.compressedSizeInBytes) {
+    return 0;
+  }
+
+  // O multipart envia alguns bytes além do arquivo, por isso o teto de 100.
+  return Math.min(
+    Math.round((upload.uploadSizeInBytes * 100) / upload.compressedSizeInBytes),
+    100
+  );
+}
+
+export function usePendingUploads() {
+  // Só valores primitivos e arredondados + useShallow: o componente renderiza
+  // apenas quando a quantidade ou a porcentagem exibida muda.
+  return useUploads(
+    useShallow((store) => {
+      const { pendingUploadsCount, total, uploaded } = Array.from(
+        store.uploads.values()
+      ).reduce(
+        (acc, upload) => {
+          if (upload.status === "error" || upload.status === "canceled") {
+            return acc;
+          }
+
+          const size =
+            upload.compressedSizeInBytes ?? upload.originalSizeInBytes;
+
+          acc.total += size;
+          acc.uploaded += Math.min(upload.uploadSizeInBytes, size);
+
+          if (upload.status === "progress") {
+            acc.pendingUploadsCount++;
+          }
+
+          return acc;
+        },
+        { pendingUploadsCount: 0, total: 0, uploaded: 0 }
+      );
+
+      const isThereAnyPendingUpload = pendingUploadsCount > 0;
+
+      return {
+        isThereAnyPendingUpload,
+        pendingUploadsCount,
+        globalPercentage:
+          isThereAnyPendingUpload && total > 0
+            ? Math.round((uploaded * 100) / total)
+            : 100,
+      };
+    })
+  );
+}

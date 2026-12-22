@@ -3,7 +3,7 @@ import * as Progress from "@radix-ui/react-progress";
 import { Download, ImageUp, Link2, RefreshCcw, X } from "lucide-react";
 import { Button } from "./ui/button";
 import { motion } from "motion/react";
-import { Upload, useUploads } from "../store/uploads";
+import { getUploadPercentage, Upload, useUploads } from "../store/uploads";
 import { formatBytes } from "../utils/format-bytes";
 
 interface UploadWidgetUploadItemProps {
@@ -17,15 +17,20 @@ export function UploadWidgetUploadItem({
 }: UploadWidgetUploadItemProps) {
   const cancelUpload = useUploads((store) => store.cancelUpload);
 
-  const progressPercentage =
-    upload.originalSizeInBytes > 0
-      ? Math.min(
-          Math.round(
-            (upload.uploadSizeInBytes * 100) / upload.originalSizeInBytes,
-          ),
-          100,
-        )
-      : 0;
+  const progressPercentage = getUploadPercentage(upload);
+
+  const compressionPercentage = upload.compressedSizeInBytes
+    ? Math.round(
+        ((upload.originalSizeInBytes - upload.compressedSizeInBytes) * 100) /
+          upload.originalSizeInBytes
+      )
+    : 0;
+
+  function copyRemoteUrl() {
+    if (upload.remoteUrl) {
+      navigator.clipboard.writeText(upload.remoteUrl);
+    }
+  }
 
   // O navegador já enviou tudo, mas o servidor ainda está gravando no storage.
   const isProcessing =
@@ -52,8 +57,16 @@ export function UploadWidgetUploadItem({
           </span>
           <div className="size-1 rounded-full bg-zinc-700" />
           <span>
-            300KB
-            <span className="text-green-400 ml-1">-94%</span>
+            {upload.compressedSizeInBytes
+              ? formatBytes(upload.compressedSizeInBytes)
+              : upload.status === "progress"
+                ? "Compressing..."
+                : "Not compressed"}
+            {compressionPercentage > 0 && (
+              <span className="text-green-400 ml-1">
+                -{compressionPercentage}%
+              </span>
+            )}
           </span>
           <div className="size-1 rounded-full bg-zinc-700" />
 
@@ -94,7 +107,11 @@ export function UploadWidgetUploadItem({
           <span className="sr-only">Download compressed image</span>
         </Button>
 
-        <Button size="icon-sm" disabled={upload.status !== "success"}>
+        <Button
+          size="icon-sm"
+          disabled={!upload.remoteUrl}
+          onClick={copyRemoteUrl}
+        >
           <Link2 className="size-4" strokeWidth={1.5} />
           <span className="sr-only">Copy remote URL</span>
         </Button>
