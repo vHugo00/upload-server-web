@@ -1,3 +1,4 @@
+import { isAxiosError, isCancel } from "axios";
 import { create } from "zustand";
 import { enableMapSet } from "immer";
 import { immer } from "zustand/middleware/immer";
@@ -8,6 +9,9 @@ export type Upload = {
   file: File;
   abortController: AbortController;
   status: "progress" | "success" | "error" | "canceled";
+  errorMessage?: string;
+  originalSizeInBytes: number
+  uploadSizeInBytes: number
 };
 
 type UploadState = {
@@ -20,6 +24,16 @@ enableMapSet();
 
 export const useUploads = create<UploadState, [["zustand/immer", never]]>(
   immer((set, get) => {
+    function updateUpload(uploadId: string, data: Partial<Upload>) {
+      set((state) => {
+        const upload = state.uploads.get(uploadId);
+
+        if (upload) {
+          Object.assign(upload, data);
+        }
+      });
+    }
+
     async function processUpload(uploadId: string) {
       const upload = get().uploads.get(uploadId);
 
@@ -29,22 +43,27 @@ export const useUploads = create<UploadState, [["zustand/immer", never]]>(
 
       try {
         await uploadFileToStorage(
-          { file: upload.file },
+          {
+            file: upload.file,
+            onProgress: (sizeInBytes) => {
+              updateUpload(uploadId, { uploadSizeInBytes: sizeInBytes });
+            },
+          },
           { signal: upload.abortController.signal }
         );
 
-        set((state) => {
-          state.uploads.set(uploadId, {
-            ...upload,
-            status: "success",
-          });
-        });
+        updateUpload(uploadId, { status: "success" });
       } catch (error) {
-        set((state) => {
-          state.uploads.set(uploadId, {
-            ...upload,
-            status: "error",
-          });
+        // O cancelUpload já marcou o upload como "canceled".
+        if (isCancel(error)) {
+          return;
+        }
+
+        updateUpload(uploadId, {
+          status: "error",
+          errorMessage: isAxiosError<{ message?: string }>(error)
+            ? error.response?.data?.message ?? error.message
+            : undefined,
         });
       }
     }
@@ -58,12 +77,7 @@ export const useUploads = create<UploadState, [["zustand/immer", never]]>(
 
       upload.abortController.abort();
 
-      set((state) => {
-        state.uploads.set(uploadId, {
-          ...upload,
-          status: "canceled",
-        });
-      });
+      updateUpload(uploadId, { status: "canceled" });
     }
 
     function addUploads(files: File[]) {
@@ -76,6 +90,8 @@ export const useUploads = create<UploadState, [["zustand/immer", never]]>(
           file,
           abortController,
           status: "progress",
+          originalSizeInBytes: file.size,
+          uploadSizeInBytes: 0, 
         };
 
         set((state) => {

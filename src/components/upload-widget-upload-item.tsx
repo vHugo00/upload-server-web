@@ -17,6 +17,20 @@ export function UploadWidgetUploadItem({
 }: UploadWidgetUploadItemProps) {
   const cancelUpload = useUploads((store) => store.cancelUpload);
 
+  const progressPercentage =
+    upload.originalSizeInBytes > 0
+      ? Math.min(
+          Math.round(
+            (upload.uploadSizeInBytes * 100) / upload.originalSizeInBytes,
+          ),
+          100,
+        )
+      : 0;
+
+  // O navegador já enviou tudo, mas o servidor ainda está gravando no storage.
+  const isProcessing =
+    upload.status === "progress" && progressPercentage === 100;
+
   return (
     <motion.div
       className="p-3 rounded-lg flex flex-col gap-3 shadow-shape-content bg-white/2 relative overflow-hidden"
@@ -33,7 +47,9 @@ export function UploadWidgetUploadItem({
         </span>
 
         <span className="text-xxs text-zinc-400 flex gap-1.5 items-center">
-          <span className="line-through">{formatBytes(upload.file.size)}</span>
+          <span className="line-through">
+            {formatBytes(upload.originalSizeInBytes)}
+          </span>
           <div className="size-1 rounded-full bg-zinc-700" />
           <span>
             300KB
@@ -42,9 +58,15 @@ export function UploadWidgetUploadItem({
           <div className="size-1 rounded-full bg-zinc-700" />
 
           {upload.status === "success" && <span>100%</span>}
-          {upload.status === "progress" && <span>45%</span>}
+          {upload.status === "progress" && (
+            <span className="tabular-nums">
+              {isProcessing ? "Processing..." : `${progressPercentage}%`}
+            </span>
+          )}
           {upload.status === "error" && (
-            <span className="text-red-400">Error</span>
+            <span className="text-red-400">
+              {upload.errorMessage ?? "Error"}
+            </span>
           )}
           {upload.status === "canceled" && (
             <span className="text-yellow-400">Canceled</span>
@@ -54,11 +76,15 @@ export function UploadWidgetUploadItem({
 
       <Progress.Root
         data-status={upload.status}
+        data-processing={isProcessing}
         className="bg-zinc-800 rounded-full h-1 overflow-hidden group"
       >
         <Progress.Indicator
-          className="bg-indigo-500 h-1 group-data-[status=success]:bg-green-400 group-data-[status=error]:bg-red-400 group-data-[status=canceled]:bg-yellow-400"
-          style={{ width: upload.status === "progress" ? "45%" : "100%" }}
+          className="bg-indigo-500 h-1 transition-all duration-500 ease-out group-data-[processing=true]:animate-pulse group-data-[status=success]:bg-green-400 group-data-[status=error]:bg-red-400 group-data-[status=canceled]:bg-yellow-400"
+          style={{
+            width:
+              upload.status === "progress" ? `${progressPercentage}%` : "100%",
+          }}
         />
       </Progress.Root>
 
